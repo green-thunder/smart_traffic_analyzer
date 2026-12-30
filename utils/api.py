@@ -2,6 +2,7 @@
 import asyncio
 import csv
 import io
+import ipaddress
 import re
 import shutil
 import threading
@@ -37,6 +38,16 @@ async def lifespan(_):
 app = FastAPI(title="Smart Traffic Analyzer", lifespan=lifespan)
 
 
+def is_direct(host):
+    """True for localhost and IP addresses. DNS rebinding needs a domain name, so names are refused."""
+    # shortcut: names like mac.local are refused too, add an allowlist when the app runs behind a domain
+    try:
+        name = urlsplit(f"//{host}").hostname
+        return name == "localhost" or bool(ipaddress.ip_address(name))
+    except ValueError:
+        return False
+
+
 class SameOrigin:
     """There is no login, so pages of other sites must not reach the cameras through the user's browser."""
 
@@ -45,13 +56,15 @@ class SameOrigin:
 
     async def __call__(self, scope, receive, send):
         headers = dict(scope.get("headers", []))
+        host = headers.get(b"host", b"").decode("latin-1")
         origin = headers.get(b"origin")
-        if origin and urlsplit(origin.decode("latin-1")).netloc != headers.get(b"host", b"").decode("latin-1"):
+        if scope["type"] != "lifespan" and (
+                not is_direct(host) or origin and urlsplit(origin.decode("latin-1")).netloc != host):
             if scope["type"] == "websocket":
                 await receive()
                 await send({"type": "websocket.close", "code": 1008})
             else:
-                await PlainTextResponse("Boshqa saytdan soʻrov rad etildi", 403)(scope, receive, send)
+                await PlainTextResponse("Soʻrov rad etildi. Sahifani IP manzil yoki localhost orqali oching", 403)(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
@@ -138,6 +151,11 @@ def upload(file: UploadFile):
     name = Path(file.filename or "video")
     if name.suffix.lower() not in VIDEO_TYPES:
         raise HTTPException(400, f"Bu fayl turi mos emas. Mos turlar: {', '.join(sorted(VIDEO_TYPES))}")
+    head = file.file.read(8)
+    file.file.seek(0)
+    # A playlist renamed to .mp4 could make FFmpeg open other files, so the content must be a real container.
+    if head[:4] not in (b"RIFF", b"\x1aE\xdf\xa3") and head[4:] not in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+        raise HTTPException(400, "Bu fayl video emas")
     path = db.DATA / "uploads" / (uuid.uuid4().hex + name.suffix.lower())
     try:
         with path.open("wb") as out:
@@ -230,7 +248,8 @@ def delete_session(session_id: int):
 @app.get("/api/sessions/{session_id}/export.csv")
 def export(session_id: int):
     info = known(db.session(session_id))
-    names = {z["id"]: z["name"] for z in info["zones"]}
+    # The quote stops Excel from running a zone name as a formula.
+    names = {z["id"]: re.sub(r"^(?=\s*[=+\-@])", "'", z["name"]) for z in info["zones"]}
     out = io.StringIO()
     table = csv.writer(out)
     table.writerow(["transport_id", "tur", "zona", "kirdi_s", "chiqdi_s", "turdi_s", "vaqt"])

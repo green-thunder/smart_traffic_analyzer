@@ -6,6 +6,7 @@ os.environ["TRAFFIC_DATA"] = tempfile.mkdtemp()
 import cv2
 import numpy as np
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from utils import db
@@ -19,7 +20,7 @@ EAST = {"id": "e", "name": "Sharq", "points": [[.7, 0], [1, 0], [1, 1], [.7, 1]]
 
 @pytest.fixture
 def client():
-    with TestClient(app, client=("127.0.0.1", 50000)) as c:
+    with TestClient(app, "http://127.0.0.1", client=("127.0.0.1", 50000)) as c:
         yield c
 
 
@@ -79,6 +80,7 @@ def test_source_lifecycle(client):
     with open(path, "rb") as f:
         source = client.post("/api/upload", files={"file": ("Chorraha.avi", f)}).json()
     assert source["name"] == "Chorraha" and source["kind"] == "file"
+    assert client.post("/api/upload", files={"file": ("a.mp4", b"#EXTM3U\n/etc/hosts")}).status_code == 400
     url = f"/api/sources/{source['id']}"
     assert client.get(f"{url}/frame.jpg").content[:2] == b"\xff\xd8"
     assert client.patch(url, json={"zones": [{**WEST, "points": [[0, 0], [2, 0], [1, 1]]}]}).status_code == 422
@@ -87,6 +89,9 @@ def test_source_lifecycle(client):
     sid = analyze(source["id"], [(0, [at(1, .1)]), (2, [at(1, .1)])])
     assert "1,Avtomobil,G'arb,0.0,2.0,2.0," in client.get(f"/api/sessions/{sid}/export.csv").text
     assert client.get(f"{url}/sessions").json()[0]["total"] == 1
+    client.patch(url, json={"zones": [{**WEST, "name": "=1+1"}]})
+    formula = analyze(source["id"], [(0, [at(1, .1)]), (2, [at(1, .1)])])
+    assert ",'=1+1," in client.get(f"/api/sessions/{formula}/export.csv").text
 
     client.delete(url)
     assert client.get(f"/api/sessions/{sid}").status_code == 404
@@ -98,10 +103,14 @@ def test_other_sites_and_passwords_are_kept_out(client):
         source = db.add_source("IP", uri, "live")
         assert "sir" not in client.get("/api/state").text
         assert "sir" not in client.patch(f"/api/sources/{source}", json={"name": "Kamera"}).text
-    visitor = TestClient(app, client=("192.168.1.50", 50000))
+    visitor = TestClient(app, "http://192.168.1.20:8000", client=("192.168.1.50", 50000))
+    assert visitor.get("/api/state").status_code == 200
     assert visitor.post("/api/sources", json={"name": "x", "uri": "http://127.0.0.1:1/"}).status_code == 403
-    evil = {"origin": "https://evil.example"}
-    assert client.post("/api/run/stop", headers=evil).status_code == 403
-    with pytest.raises(Exception):
-        with client.websocket_connect("/ws", headers=evil):
-            pass
+    with client.websocket_connect("ws://127.0.0.1/ws"):
+        pass
+    rebound = {"origin": "http://evil.example", "host": "evil.example"}
+    for evil in ({"origin": "https://evil.example"}, rebound, {"host": "evil.example"}, {"host": "[bad"}):
+        assert client.post("/api/run/stop", headers=evil).status_code == 403
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("ws://127.0.0.1/ws", headers=evil):
+                pass

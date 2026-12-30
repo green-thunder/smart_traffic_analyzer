@@ -46,7 +46,7 @@ Open http://127.0.0.1:8000, add a video or a camera, draw the zones and start th
 | Setting | Meaning |
 |---|---|
 | `--port 8000` | Port of the web page |
-| `--host 0.0.0.0` | Opens the page to your network. **There is no login**: anyone who can reach it sees the cameras and can run or delete analyses. Camera addresses can still be added only from the computer itself |
+| `--host 0.0.0.0` | Opens the page to your network. **There is no login**: anyone who can reach it sees the cameras and can run or delete analyses. Camera addresses can still be added only from the computer itself. Open the page by IP address: domain names are refused |
 | `MODEL_PATH` | Path to a YOLO model |
 | `TRAFFIC_DATA` | Folder for the database and uploaded videos, `data/` by default |
 
