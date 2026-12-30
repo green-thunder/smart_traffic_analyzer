@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Traffic Analyzer</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f4f9e'/><path d='M11 26V15a5 5 0 0 1 5-5h4V5l8 7-8 7v-5h-3v12z' fill='white'/></svg>">
+  <link rel="preload" href="fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Smart Traffic Analyzer</h1>
+    <p id="report-info"></p>
+    <nav id="sources" aria-label="Kameralar"></nav>
+    <button id="add" class="quiet">Kamera qoʻshish</button>
+  </header>
+
+  <p id="notice" role="alert" hidden></p>
+
+  <section id="welcome" hidden>
+    <h2>Yoʻlni koʻrsating, qolganini hisoblab beradi</h2>
+    <p>Video fayl, IP kamera yoki veb-kamera qoʻshing. Keyin yoʻl ustida zonalar chizasiz va har bir zonadan nechta avtomobil, avtobus, yuk mashinasi oʻtgani hamda ular qayerdan qayerga burilgani chiqadi.</p>
+    <button class="primary" id="add-first">Birinchi kamerani qoʻshish</button>
+  </section>
+
+  <main id="main" hidden>
+    <section class="stage" aria-label="Kamera tasviri">
+      <p id="archive" hidden><span></span> <button class="link" id="leave-archive">Arxivdan chiqish</button></p>
+      <canvas id="view" aria-label="Zonalar va transport belgilangan yoʻl tasviri"></canvas>
+      <div class="lane">
+        <span id="status"></span>
+        <div id="progress" role="progressbar" aria-label="Video tahlili" aria-valuemin="0" aria-valuemax="100"></div>
+        <time id="clock"></time>
+      </div>
+      <div class="controls">
+        <button id="start" class="primary">Tahlilni boshlash</button>
+        <button id="stop" class="primary">Toʻxtatish</button>
+        <button id="pause">Pauza</button>
+        <label id="fast-label" title="Video real vaqtdan tez hisoblanadi (kompyuter quvvatiga bogʻliq)"><input type="checkbox" id="fast"> Tez rejim</label>
+        <button id="edit" aria-pressed="false">Zonalarni tahrirlash</button>
+        <fieldset id="layers">
+          <legend>Qatlamlar</legend>
+          <label><input type="checkbox" name="boxes" checked> Transport</label>
+          <label><input type="checkbox" name="trails" checked> Izlar</label>
+          <label><input type="checkbox" name="zones" checked> Zonalar</label>
+          <label><input type="checkbox" name="flows"> Oqimlar</label>
+          <label><input type="checkbox" name="heat"> Zichlik</label>
+        </fieldset>
+      </div>
+      <p id="hint" hidden>Yangi zona: burchaklarni ketma-ket bosing va birinchi nuqtani bosib yoping. Mavjud burchakni surib toʻgʻrilash mumkin. Esc chizilayotgan zonani bekor qiladi.</p>
+    </section>
+
+    <aside aria-label="Hisob">
+      <input id="source-name" class="name" maxlength="60" aria-label="Kamera nomi">
+      <p class="total"><strong id="total">0</strong> <span>ta transport oʻtdi</span></p>
+      <div id="split" role="img"></div>
+      <ul id="legend"></ul>
+      <p id="no-zones" hidden>Zona yoʻq. Hisob zonalar orqali yuradi: «Zona chizish» tugmasini bosib, birinchisini yoʻl ustiga chizing.</p>
+      <ol id="signs"></ol>
+    </aside>
+
+    <section class="over-time">
+      <h2>Vaqt boʻyicha oqim</h2>
+      <p class="sub" id="chart-sub"></p>
+      <div id="chart"></div>
+      <details><summary>Jadval koʻrinishi</summary><div id="chart-table" class="scroll"></div></details>
+    </section>
+
+    <section class="matrix">
+      <h2>Qayerdan qayerga</h2>
+      <p class="sub">Har bir transportning birinchi va oxirgi zonasi. Katakka olib borsangiz, yoʻli tasvirda chiziladi.</p>
+      <div id="matrix" class="scroll"></div>
+    </section>
+
+    <section class="history">
+      <h2>Tahlillar tarixi</h2>
+      <div id="history" class="scroll"></div>
+    </section>
+
+    <section class="feed">
+      <h2>Soʻnggi oʻtishlar</h2>
+      <ol id="feed"></ol>
+    </section>
+
+    <footer>
+      <button id="print">Hisobotni chop etish</button>
+      <button id="delete-source">Kamerani oʻchirish</button>
+      <span id="model"></span>
+    </footer>
+  </main>
+
+  <div id="tip" role="status" hidden></div>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form method="dialog" id="new-source">
+      <h2 id="dialog-title">Kamera qoʻshish</h2>
+      <fieldset class="kinds">
+        <legend>Manba turi</legend>
+        <label><input type="radio" name="kind" value="file" checked> Video fayl</label>
+        <label><input type="radio" name="kind" value="ip"> IP kamera</label>
+        <label><input type="radio" name="kind" value="webcam"> Veb-kamera</label>
+      </fieldset>
+      <label data-kind="file">Video <input type="file" name="file" accept=".mp4,.mov,.avi,.mkv,.webm,.m4v"></label>
+      <label data-kind="ip webcam">Nomi <input name="name" maxlength="60" placeholder="Masalan, Amir Temur koʻchasi"></label>
+      <label data-kind="ip">Oqim manzili <input name="uri" placeholder="rtsp://login:parol@192.168.1.20:554/stream"></label>
+      <label data-kind="webcam">Kamera raqami <input name="index" type="number" min="0" max="9" value="0"></label>
+      <p id="dialog-error" role="alert" hidden></p>
+      <div class="row">
+        <button type="button" id="cancel">Bekor qilish</button>
+        <button class="primary" id="submit">Qoʻshish</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
