@@ -119,7 +119,9 @@ def frame_path(source_id):
 def register(name, uri, kind):
     preview = runner.grab_preview(uri)
     if not preview:
-        raise HTTPException(400, "Tasvir olinmadi. Manzil toʻgʻriligini va kamera yoqilganini tekshiring.")
+        raise HTTPException(400, "Kamera ochilmadi. Tizim kameraga ruxsat soʻrasa, ruxsat berib, qayta urining."
+                            if uri.isdigit() else
+                            "Tasvir olinmadi. Manzil toʻgʻriligini va kamera yoqilganini tekshiring.")
     source_id = db.add_source(name, uri, kind)
     frame_path(source_id).write_bytes(preview)
     return public(db.source(source_id))

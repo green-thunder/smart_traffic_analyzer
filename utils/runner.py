@@ -28,10 +28,12 @@ def encode(frame):
 
 
 def grab_preview(uri):
-    """First frame of the source as JPEG, or None if it cannot be opened."""
+    """A still of the source as JPEG, or None if it cannot be opened."""
     cap = open_capture(uri)
     try:
         ok, frame = cap.read()
+        for _ in range(15 if uri.isdigit() else 0):  # a webcam starts almost black until its exposure settles
+            ok, frame = cap.read()
         return encode(frame) if ok else None
     finally:
         cap.release()
