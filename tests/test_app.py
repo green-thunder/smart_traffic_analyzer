@@ -80,7 +80,8 @@ def test_source_lifecycle(client):
     with open(path, "rb") as f:
         source = client.post("/api/upload", files={"file": ("Chorraha.avi", f)}).json()
     assert source["name"] == "Chorraha" and source["kind"] == "file"
-    assert client.post("/api/upload", files={"file": ("a.mp4", b"#EXTM3U\n/etc/hosts")}).status_code == 400
+    for fake in (b"#EXTM3U\n/etc/hosts", b"<!--free--><MPD/>", b"RIFF<MPD/>    "):
+        assert client.post("/api/upload", files={"file": ("a.mp4", fake)}).json()["detail"] == "Bu fayl video emas"
     url = f"/api/sources/{source['id']}"
     assert client.get(f"{url}/frame.jpg").content[:2] == b"\xff\xd8"
     assert client.patch(url, json={"zones": [{**WEST, "points": [[0, 0], [2, 0], [1, 1]]}]}).status_code == 422
@@ -89,9 +90,9 @@ def test_source_lifecycle(client):
     sid = analyze(source["id"], [(0, [at(1, .1)]), (2, [at(1, .1)])])
     assert "1,Avtomobil,G'arb,0.0,2.0,2.0," in client.get(f"/api/sessions/{sid}/export.csv").text
     assert client.get(f"{url}/sessions").json()[0]["total"] == 1
-    client.patch(url, json={"zones": [{**WEST, "name": "=1+1"}]})
+    client.patch(url, json={"zones": [{**WEST, "name": "=1;=2"}]})
     formula = analyze(source["id"], [(0, [at(1, .1)]), (2, [at(1, .1)])])
-    assert ",'=1+1," in client.get(f"/api/sessions/{formula}/export.csv").text
+    assert ",'=1 =2," in client.get(f"/api/sessions/{formula}/export.csv").text
 
     client.delete(url)
     assert client.get(f"/api/sessions/{sid}").status_code == 404

@@ -151,10 +151,11 @@ def upload(file: UploadFile):
     name = Path(file.filename or "video")
     if name.suffix.lower() not in VIDEO_TYPES:
         raise HTTPException(400, f"Bu fayl turi mos emas. Mos turlar: {', '.join(sorted(VIDEO_TYPES))}")
-    head = file.file.read(8)
+    head = file.file.read(12)
     file.file.seek(0)
-    # A playlist renamed to .mp4 could make FFmpeg open other files, so the content must be a real container.
-    if head[:4] not in (b"RIFF", b"\x1aE\xdf\xa3") and head[4:] not in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+    # A playlist renamed to .mp4 makes FFmpeg open other files, so the content must be AVI, Matroska or MP4.
+    # The zero byte matters: without it "<!--free--><MPD" passes as MP4 and is read as a DASH playlist.
+    if not re.match(rb"RIFF....AVI |\x1aE\xdf\xa3|\0...(ftyp|moov|mdat|wide|free|skip)", head, re.S):
         raise HTTPException(400, "Bu fayl video emas")
     path = db.DATA / "uploads" / (uuid.uuid4().hex + name.suffix.lower())
     try:
@@ -248,8 +249,8 @@ def delete_session(session_id: int):
 @app.get("/api/sessions/{session_id}/export.csv")
 def export(session_id: int):
     info = known(db.session(session_id))
-    # The quote stops Excel from running a zone name as a formula.
-    names = {z["id"]: re.sub(r"^(?=\s*[=+\-@])", "'", z["name"]) for z in info["zones"]}
+    # Excel must not run a zone name as a formula. Where it splits cells at ";", one can also hide after that.
+    names = {z["id"]: re.sub(r"^(?=\s*[=+\-@])", "'", re.sub(r"[;\t\r\n]", " ", z["name"])) for z in info["zones"]}
     out = io.StringIO()
     table = csv.writer(out)
     table.writerow(["transport_id", "tur", "zona", "kirdi_s", "chiqdi_s", "turdi_s", "vaqt"])
